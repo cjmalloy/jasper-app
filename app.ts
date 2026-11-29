@@ -307,8 +307,10 @@ function writeLogs(stream: LogStream, data: string) {
 
 function dc(...command: string[]) {
   // Spawn in a pseudo-TTY so docker compose emits ANSI colors and rewrites
-  const emitter = new EventEmitter() as EventEmitter & { kill: () => void };
+  const emitter = new EventEmitter() as EventEmitter & { kill: () => void, output: string };
   emitter.kill = () => {};
+  // Recent output, so callers can check why a command failed
+  emitter.output = '';
   const stream: LogStream = { id: logStreamId++, buf: '', esc: '', done: false };
   try {
     const pty = ptySpawn('docker', [
@@ -332,7 +334,10 @@ function dc(...command: string[]) {
       }
     };
     logStreams.push(stream);
-    pty.onData(data => writeLogs(stream, data));
+    pty.onData(data => {
+      emitter.output = (emitter.output + data).slice(-8192);
+      writeLogs(stream, data);
+    });
     pty.onExit(({ exitCode, signal }) => {
       livePtys.delete(pty);
       stream.done = true;
@@ -443,6 +448,8 @@ function runningKey(): Promise<string> {
   });
 }
 
+const maxUpAttempts = 3;
+const transientUpError = /RWLayer of container/;
 function startServer() {
   key = generateKey();
   // v1.3.0 and v1.3.1 saved the key itself; never keep it on disk
@@ -460,10 +467,11 @@ function startServer() {
   // Reuse the key from before an update so unchanged services are not recreated
   keyReady = resume ? runningKey().then(running => { if (running) key = running; }) : Promise.resolve();
   const ready = keyReady;
-  const run = () => ready.then(() => new Promise<void>(resolve => {
+  const run = (attempt = 1): Promise<void> => ready.then(() => new Promise<void>(resolve => {
     if (shuttingDown) return resolve();
     // Compose only recreates services whose config or image changed
-    dc('up', '-d')
+    const up = dc('up', '-d');
+    up
       .once('error', err => {
         resolve();
         dialog.showErrorBox(t('Docker Compose Missing'),
@@ -473,6 +481,12 @@ function startServer() {
         app.quit();
       })
       .once('exit', (code, signal) => {
+        // Docker Desktop sometimes races removing or recreating a container
+        // ("RWLayer of container ... is unexpectedly nil"); retrying succeeds
+        if (code !== 0 && !shuttingDown && attempt < maxUpAttempts && transientUpError.test(up.output)) {
+          console.log(`docker compose up failed with a transient error, retrying (${attempt}/${maxUpAttempts - 1})`);
+          return wait(2000 * attempt).then(() => run(attempt + 1)).then(resolve);
+        }
         resolve();
         if (code === 0) {
           if (!shuttingDown) followLogs();
@@ -488,7 +502,7 @@ function startServer() {
       });
   }));
   // Queue so `down` on shutdown can't run while containers are still being started
-  composeQueue = composeQueue.then(run);
+  composeQueue = composeQueue.then(() => run());
 }
 
 let shuttingDown = false;
