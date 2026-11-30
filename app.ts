@@ -448,8 +448,8 @@ function runningKey(): Promise<string> {
   });
 }
 
-const maxUpAttempts = 3;
-const transientUpError = /RWLayer of container/;
+const maxUpAttempts = 2;
+const brokenContainerError = /RWLayer of container/;
 function startServer() {
   key = generateKey();
   // v1.3.0 and v1.3.1 saved the key itself; never keep it on disk
@@ -481,11 +481,14 @@ function startServer() {
         app.quit();
       })
       .once('exit', (code, signal) => {
-        // Docker Desktop sometimes races removing or recreating a container
-        // ("RWLayer of container ... is unexpectedly nil"); retrying succeeds
-        if (code !== 0 && !shuttingDown && attempt < maxUpAttempts && transientUpError.test(up.output)) {
-          console.log(`docker compose up failed with a transient error, retrying (${attempt}/${maxUpAttempts - 1})`);
-          return wait(2000 * attempt).then(() => run(attempt + 1)).then(resolve);
+        // After Docker Desktop wakes from sleep, existing containers can lose their
+        // writable layer ("RWLayer of container ... is unexpectedly nil") and can't be
+        // started again. Remove them with `down` so `up` creates fresh ones.
+        if (code !== 0 && !shuttingDown && attempt < maxUpAttempts && brokenContainerError.test(up.output)) {
+          console.log(`docker compose up failed on a broken container, recreating (${attempt}/${maxUpAttempts - 1})`);
+          return new Promise<void>(done => dc('down').once('error', () => done()).once('close', () => done()))
+            .then(() => run(attempt + 1))
+            .then(resolve);
         }
         resolve();
         if (code === 0) {
