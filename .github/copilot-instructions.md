@@ -117,9 +117,15 @@ docker ps -a  # Confirm this smoke run's Jasper containers have been removed.
   afterwards needs `sudo`.
 - If the app is killed hard (SIGKILL or a crash), containers keep running. Running plain
   `docker compose -f docker-compose.yaml down` then fails with
-  `required variable JASPER_DATA_DIR is missing a value`. Prefix the command with the variable:
-  `JASPER_DATA_DIR=/tmp/x docker compose -f docker-compose.yaml down`. You can also run
+  `required variable JASPER_DATABASE_DIR is missing a value`. Prefix the command with the variables:
+  `JASPER_DATABASE_DIR=/tmp/x JASPER_DATABASE_MOUNT=/x docker compose -f docker-compose.yaml down`. You can also run
   `docker rm -f $(docker ps -aq --filter name=jasper-app-)`.
+- Postgres data is stored per major version in `<dataDir>/<major>`. For 18+ it's mounted at
+  `/var/lib/postgresql/<major>`, because the 18+ entrypoint exits if it can see another major's
+  data. Before 18 it's mounted at `/var/lib/postgresql/data`. A tmpfs covers
+  `/var/lib/postgresql` so the image's `VOLUME` doesn't leave anonymous volumes behind. Switching
+  majors starts an empty database; switching back restores the data. `databaseVersion` must
+  start with a number (`latest` is rejected in settings, or pinned when settings load).
 - Server-side `ERROR: relation ... already exists` and `databasechangeloglock does not exist`
   lines from Postgres on first boot are normal Liquibase noise.
 

@@ -40,7 +40,13 @@ services:
       POSTGRES_PASSWORD: "${JASPER_DATABASE_PASSWORD:-jasper}"
       POSTGRES_DB: jasper
     volumes:
-      - "${JASPER_DATA_DIR:?Must Set Data Dir}:/var/lib/postgresql"
+      # Each major version gets its own folder, so Postgres 18+ can't see another version's data
+      # and refuse to start. app.ts mounts <dataDir>/18 at /var/lib/postgresql/18 for 18+,
+      # and <dataDir>/17 at /var/lib/postgresql/data before 18.
+      - "${JASPER_DATABASE_DIR:?Must Set Data Dir}:${JASPER_DATABASE_MOUNT:?Must Set Database Mount}"
+    tmpfs:
+      # Covers the image's VOLUME so an anonymous volume isn't left behind on every `down`
+      - /var/lib/postgresql
   client:
     image: "ghcr.io/cjmalloy/jasper-ui:${JASPER_CLIENT_VERSION:-latest}"
     pull_policy: "${JASPER_CLIENT_PULL:-missing}"
