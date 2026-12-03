@@ -69,7 +69,10 @@ function postgresMajor(version: unknown): number | null {
 function databaseVolume() {
   const major = postgresMajor(data.databaseVersion) ?? Number(defaultDatabaseVersion);
   if (!data.dataDir) return { dir: '', mount: '' };
-  const dir = path.join(data.dataDir, String(major));
+  const directoryVersion = major < 10
+    ? /^(\d+\.\d+)(?:[.-]|$)/.exec(String(data.databaseVersion).trim())?.[1] ?? String(major)
+    : String(major);
+  const dir = path.join(data.dataDir, directoryVersion);
   if (major < 18) return { dir, mount: '/var/lib/postgresql/data' };
   return { dir, mount: `/var/lib/postgresql/${major}` };
 }
