@@ -356,6 +356,7 @@
     <input id="databaseVersion" type="text">
     <select id="database" class="version" onchange="$('#databaseVersion').val($('#database').val())">
       <option>latest</option>
+      <option>19</option>
       <option>18</option>
     </select>
     <button id="databaseVersion-button" class="update" type="button" data-i18n-title title="Restart this service with the new version" onclick="updateVersion('databaseVersion')" data-i18n>Update</button>

@@ -30,7 +30,7 @@ services:
     depends_on:
       - db
   db:
-    image: "postgres:${JASPER_DATABASE_VERSION:-18}"
+    image: "postgres:${JASPER_DATABASE_VERSION:-19}"
     pull_policy: "${JASPER_DATABASE_PULL:-missing}"
     restart: unless-stopped
     networks:
