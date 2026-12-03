@@ -67,7 +67,7 @@ try {
     pullClient: true,
     clientPort: '8082',
     clientTitle: 'Jasper',
-    databaseVersion: '18',
+    databaseVersion: '19',
     pullDatabase: true,
     dataDir: path.join(app.getPath('userData'), 'data'),
     storageDir: path.join(app.getPath('userData'), 'storage'),
@@ -806,7 +806,7 @@ async function getImageTags(): Promise<ImageTags> {
   const versions: ImageTags = {
     server: [],
     client: [],
-    database: ['11', '12', '13', '14', '15', '16', '17', '18'],
+    database: ['11', '12', '13', '14', '15', '16', '17', '18', '19'],
     ssh: [],
   };
   return ghDockerTags('cjmalloy/jasper')
