@@ -34,6 +34,8 @@ const translations = {
     'UI Port': 'UI のポート',
     'Postgres Version': 'Postgres のバージョン',
     'Postgres Directory': 'Postgres のディレクトリ',
+    'Postgres keeps the data for each major version in its own folder, so the version must start with a number, like 19, 18.1 or 18-alpine.':
+      'Postgres はメジャーバージョンごとに別のフォルダーにデータを保存するため、バージョンは 19、18.1、18-alpine のように数字で始まる必要があります。',
     'SSH Version': 'SSH のバージョン',
     'SSH Port': 'SSH のポート',
     'Cloudflare Token': 'Cloudflare トークン',

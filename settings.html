@@ -184,7 +184,8 @@
         const $select = $(`#${key}`);
         $select.html('');
         value.sort(compareVersions);
-        $select.append($('<option>').text('latest'));
+        // Postgres data is stored per major version, so it needs a numbered tag
+        if (key !== 'database') $select.append($('<option>').text('latest'));
         for (const tag of value) {
           $select.append($('<option>').text(tag));
         }
@@ -192,7 +193,15 @@
       }
     });
 
+    // Matches postgresMajor() in app.ts
+    function validDatabaseVersion() {
+      if (/^\d+([.-]|$)/.test(String($('#databaseVersion').val()).trim())) return true;
+      alert(t('Postgres keeps the data for each major version in its own folder, so the version must start with a number, like 19, 18.1 or 18-alpine.'));
+      return false;
+    }
+
     function save() {
+      if (!validDatabaseVersion()) return;
       const settings = {};
       for (const f of fields) {
         settings[f] = $('#' + f).val();
@@ -205,6 +214,7 @@
     }
 
     function updateVersion(f) {
+      if (f === 'databaseVersion' && !validDatabaseVersion()) return;
       const value = $('#' + f).val();
       window.electronAPI.updateVersion(f, value);
       $(`#${f}-button`).css('display', 'none');
@@ -355,7 +365,6 @@
   <div class="form-array">
     <input id="databaseVersion" type="text">
     <select id="database" class="version" onchange="$('#databaseVersion').val($('#database').val())">
-      <option>latest</option>
       <option>19</option>
       <option>18</option>
     </select>

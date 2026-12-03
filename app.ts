@@ -50,6 +50,43 @@ type ImageTags = {
   ssh: string[];
 };
 
+const defaultDatabaseVersion = '19';
+
+/**
+ * Major version of a Postgres image tag, like 18 for '18', '18.1' or '18-alpine'.
+ * Tags without one (like 'latest') return null.
+ */
+function postgresMajor(version: unknown): number | null {
+  const match = /^(\d+)(?:[.-]|$)/.exec(String(version ?? '').trim());
+  return match ? Number(match[1]) : null;
+}
+
+/**
+ * Each major version gets its own folder, <dataDir>/<major>. Postgres 18+ images keep data in
+ * /var/lib/postgresql/<major>/docker and exit if they can see another major version's data.
+ * Older images keep data in /var/lib/postgresql/data, without a version number.
+ */
+function databaseVolume() {
+  const major = postgresMajor(data.databaseVersion) ?? Number(defaultDatabaseVersion);
+  if (!data.dataDir) return { dir: '', mount: '' };
+  const dir = path.join(data.dataDir, String(major));
+  if (major < 18) return { dir, mount: '/var/lib/postgresql/data' };
+  return { dir, mount: `/var/lib/postgresql/${major}` };
+}
+
+/**
+ * The data folder depends on the major version, so tags without one (like 'latest')
+ * are pinned to a number. 18 is used if it has data, since 'latest' was 18 before 19 was
+ * released, and 19 couldn't start next to 18's data.
+ */
+function pinDatabaseVersion() {
+  if (postgresMajor(data.databaseVersion) !== null) return;
+  const pinned = data.dataDir && fs.existsSync(path.join(data.dataDir, '18')) ? '18' : defaultDatabaseVersion;
+  console.log(`Pinning Postgres version '${data.databaseVersion}' to ${pinned}`);
+  data.databaseVersion = pinned;
+  writeData();
+}
+
 let data: any = {};
 try {
   data = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
@@ -67,7 +104,7 @@ try {
     pullClient: true,
     clientPort: '8082',
     clientTitle: 'Jasper',
-    databaseVersion: '19',
+    databaseVersion: defaultDatabaseVersion,
     pullDatabase: true,
     dataDir: path.join(app.getPath('userData'), 'data'),
     storageDir: path.join(app.getPath('userData'), 'storage'),
@@ -109,6 +146,10 @@ const translations: Record<string, Record<string, string>> = {
     'File saved': 'ファイルを保存しました',
     'Click to open': 'クリックして開く',
     'Unable to open file': 'ファイルを開けません',
+    'Unsupported Postgres Version': 'サポートされていない Postgres バージョン',
+    'Postgres keeps the data for each major version in its own folder, so the version must start with a number, like 19, 18.1 or 18-alpine.':
+      'Postgres はメジャーバージョンごとに別のフォルダーにデータを保存するため、バージョンは 19、18.1、18-alpine のように数字で始まる必要があります。',
+    'Unsupported version:': 'サポートされていないバージョン:',
     'Edit': '編集',
     'Undo': '元に戻す',
     'Redo': 'やり直す',
@@ -399,7 +440,8 @@ function getEnv(): { [key: string]: string } {
     JASPER_DATABASE_VERSION: data.databaseVersion ?? '',
     JASPER_DATABASE_PULL: data.pullDatabase ? 'always' : 'missing',
     JASPER_DATABASE_PASSWORD: data.dbPassword ?? '',
-    JASPER_DATA_DIR: data.dataDir ?? '',
+    JASPER_DATABASE_DIR: databaseVolume().dir,
+    JASPER_DATABASE_MOUNT: databaseVolume().mount,
     JASPER_STORAGE_DIR: data.storageDir ?? '',
     JASPER_SSH_VERSION: data.sshVersion ?? '',
     JASPER_SSH_PULL: data.pullSsh ? 'always' : 'missing',
@@ -964,7 +1006,18 @@ async function waitFor200(url: string, firstDelay = pollInterval, headers?: Reco
     .then(res => res.status === 200 || !alive() ? null : wait(firstDelay).then(() => waitFor200(url, pollInterval, headers, alive)));
 }
 
+function invalidDatabaseVersion(name: string, value: unknown) {
+  if (name !== 'databaseVersion' || postgresMajor(value) !== null) return false;
+  dialog.showErrorBox(t('Unsupported Postgres Version'),
+    t('Postgres keeps the data for each major version in its own folder, so the version must start with a number, like 19, 18.1 or 18-alpine.') + '\n\n' +
+    t('Unsupported version:') + ` ${value}`);
+  return true;
+}
+
 function updateSettings(value: any) {
+  if (value && invalidDatabaseVersion('databaseVersion', value.databaseVersion)) {
+    value = { ...value, databaseVersion: data.databaseVersion };
+  }
   data = {
     ...data,
     ...value,
@@ -1002,6 +1055,11 @@ function updateVersion(name: string, value: any) {
       settings.webContents.send('finished', name);
     }
   };
+  if (invalidDatabaseVersion(name, value)) {
+    finished();
+    if (settings && !settings.isDestroyed()) settings.webContents.send('update-settings', data);
+    return;
+  }
   data[name] = value;
   writeData();
   const reloadUi = name !== 'sshVersion';
@@ -1048,6 +1106,7 @@ app.on('ready', () => {
   if (!singleInstance) return;
   // Only the languages offered in settings are supported
   data.locale = supportedLocale(data.locale || app.getLocale());
+  pinDatabaseVersion();
   registerKeyHook();
   ipcMain.on('fetch-settings', (_event) => settings.webContents.send('update-settings', data));
   ipcMain.on('settings-value', (_event, value) => updateSettings(value));
