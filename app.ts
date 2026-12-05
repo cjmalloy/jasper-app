@@ -694,6 +694,14 @@ function isEntryUrl(url: string) {
   }
 }
 
+/**
+ * Only the local management pages (loading, logs, settings) may use privileged IPC.
+ */
+function isTrustedManagementSender(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean {
+  const url = event.senderFrame?.url;
+  return !!url && url.startsWith('file://') && /\/(loading|logs|settings)\.html$/.test(url);
+}
+
 function isLoadingUrl(url: string) {
   return url.endsWith('/loading.html');
 }
@@ -776,9 +784,22 @@ function createMainWindow(showLoading = false, gen = loadingGen) {
     win = createWindow(data);
     win.webContents.setWindowOpenHandler(({url}) => {
       // Open any links in a browser
-      // TODO: Not working for links in markdown
-      shell.openExternal(url);
+      try {
+        const parsed = new URL(url);
+        // Never hand file:// or custom OS URI schemes to the shell
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') shell.openExternal(url);
+      } catch {}
       return {action: 'deny'};
+    });
+    // Markdown links without target="_blank" navigate instead of opening a window.
+    // Keep the window on the Jasper UI or loading screen; open other web links in a browser.
+    win.webContents.on('will-navigate', (event, url) => {
+      if (isEntryUrl(url) || isLoadingUrl(url)) return;
+      event.preventDefault();
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') shell.openExternal(url);
+      } catch {}
     });
     // Nothing on the loading screen should navigate away; the UI is loaded from here when ready
     win.webContents.on('will-frame-navigate', event => {
@@ -1111,16 +1132,35 @@ app.on('ready', () => {
   data.locale = supportedLocale(data.locale || app.getLocale());
   pinDatabaseVersion();
   registerKeyHook();
-  ipcMain.on('fetch-settings', (_event) => settings.webContents.send('update-settings', data));
-  ipcMain.on('settings-value', (_event, value) => updateSettings(value));
-  ipcMain.on('update-version', (_event, name, value) => updateVersion(name, value));
-  ipcMain.on('settings-patch', (_event, patch) => patchSettings(patch.name, patch.value));
-  ipcMain.on('command', (_event, value) => notify(value));
-  ipcMain.on('open-dir', (_event, value) => shell.openPath(value));
+  // Embedded third-party content must not get camera, microphone, geolocation, notifications, etc.
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+  ipcMain.on('fetch-settings', (event) => {
+    if (!isTrustedManagementSender(event)) return;
+    settings.webContents.send('update-settings', data);
+  });
+  ipcMain.on('settings-value', (event, value) => {
+    if (!isTrustedManagementSender(event)) return;
+    updateSettings(value);
+  });
+  ipcMain.on('update-version', (event, name, value) => {
+    if (!isTrustedManagementSender(event)) return;
+    updateVersion(name, value);
+  });
+  ipcMain.on('settings-patch', (event, patch) => {
+    if (!isTrustedManagementSender(event)) return;
+    patchSettings(patch.name, patch.value);
+  });
+  ipcMain.on('command', (event, value) => {
+    if (!isTrustedManagementSender(event)) return;
+    notify(value);
+  });
+  ipcMain.on('open-dir', (event, value) => {
+    if (!isTrustedManagementSender(event)) return;
+    shell.openPath(value);
+  });
   ipcMain.handle('save-as', async (event, buffer: ArrayBuffer, defaultFilename: string) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
-        event.senderFrame !== win.webContents.mainFrame ||
-        new URL(event.senderFrame.url).origin !== new URL(getEntry()).origin) {
+        event.senderFrame !== win.webContents.mainFrame || !isEntryUrl(event.senderFrame.url)) {
       throw new Error('File saving is only available from the Jasper window.');
     }
     if (!(buffer instanceof ArrayBuffer) || typeof defaultFilename !== 'string' ||
@@ -1153,6 +1193,7 @@ app.on('ready', () => {
     return filePath;
   });
   ipcMain.on('fetch-logs', event => {
+    if (!isTrustedManagementSender(event)) return;
     const wc = event.sender;
     logSubscribers.add(wc);
     if (!logUnsubscribeHooked.has(wc)) {
@@ -1166,6 +1207,7 @@ app.on('ready', () => {
     if (logBuffer) wc.send('stream-logs', logBuffer);
   });
   ipcMain.on('set-log-services', (event, value) => {
+    if (!isTrustedManagementSender(event)) return;
     if (!logs || logs.isDestroyed() || event.sender !== logs.webContents) return;
     if (!Array.isArray(value) || !value.every(s => typeof s === 'string')) return;
     const services = getServices();
@@ -1174,6 +1216,7 @@ app.on('ready', () => {
     if (isLoadingPage()) sendLogServices(win.webContents);
   });
   ipcMain.on('resize-pty', (event, size) => {
+    if (!isTrustedManagementSender(event)) return;
     if (!size?.cols || !size?.rows) return;
     if (logs && !logs.isDestroyed() && event.sender === logs.webContents) {
       logsPtySize = size;

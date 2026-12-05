@@ -144,7 +144,7 @@
       'showLogsOnStart',
     ];
 
-    window.electronAPI.handleSettings((event, settings) => {
+    window.electronAPI.handleSettings((settings) => {
       applyLocale(settings.locale);
       const activeProfiles = (settings.serverProfiles ?? '').replace(/\s+/g, '').split(',');
       if (settings.serverProfiles) {
@@ -164,7 +164,7 @@
       $('select.version').each((i, el) => $(el).val($(`#${el.id}Version`).val()));
     });
 
-    window.electronAPI.notifyFinished((event, command) => {
+    window.electronAPI.notifyFinished((command) => {
       finished(command);
     });
 
@@ -178,7 +178,7 @@
       return pa.length - pb.length;
     }
 
-    window.electronAPI.updateImageTags((event, imageTags) => {
+    window.electronAPI.updateImageTags((imageTags) => {
       for (const [key, value] of Object.entries(imageTags)) {
         if (!value || !value.length) continue;
         const $select = $(`#${key}`);
