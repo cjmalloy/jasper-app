@@ -60,6 +60,7 @@ services:
       JASPER_API: "http://localhost:${JASPER_CLIENT_PORT:-8082}"
       JASPER_API_PROXY: "http://web:80"
       JASPER_TITLE: "${JASPER_CLIENT_TITLE}"
+      JASPER_ALLOWED_SCHEMES: "${JASPER_ALLOWED_SCHEMES:-[\"http:\", \"https:\", \"ftp:\", \"tel:\", \"mailto:\", \"magnet:\"]}"
       JASPER_LOCALE: "${JASPER_LOCALE}"
       JASPER_VERSION: "${JASPER_CLIENT_VERSION:-latest}"
       JASPER_PREFETCH: "${JASPER_PREFETCH:-true}"
@@ -110,6 +111,7 @@ services:
     environment:
       JASPER_API_PROXY: "http://web:80"
       JASPER_TITLE: "${JASPER_CLIENT_TITLE}"
+      JASPER_ALLOWED_SCHEMES: "${JASPER_ALLOWED_SCHEMES:-[\"http:\", \"https:\", \"ftp:\", \"tel:\", \"mailto:\", \"magnet:\"]}"
       JASPER_LOCALE: "${JASPER_LOCALE}"
       JASPER_VERSION: "${JASPER_CLIENT_VERSION:-latest}"
       JASPER_PREFETCH: "${JASPER_PREFETCH:-true}"

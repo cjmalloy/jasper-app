@@ -91,6 +91,9 @@ function pinDatabaseVersion() {
 }
 
 let data: any = {};
+// Matches the jasper-ui default
+const defaultAllowedSchemes = 'http:, https:, ftp:, tel:, mailto:, magnet:';
+
 try {
   data = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
 } catch(e) {
@@ -107,6 +110,7 @@ try {
     pullClient: true,
     clientPort: '8082',
     clientTitle: 'Jasper',
+    allowedSchemes: defaultAllowedSchemes,
     databaseVersion: defaultDatabaseVersion,
     pullDatabase: true,
     dataDir: path.join(app.getPath('userData'), 'data'),
@@ -440,6 +444,7 @@ function getEnv(): { [key: string]: string } {
     JASPER_CLIENT_PULL: data.pullClient ? 'always' : 'missing',
     JASPER_CLIENT_PORT: data.clientPort ?? '',
     JASPER_CLIENT_TITLE: data.clientTitle ?? '',
+    JASPER_ALLOWED_SCHEMES: JSON.stringify(allowedSchemes()),
     JASPER_DATABASE_VERSION: data.databaseVersion ?? '',
     JASPER_DATABASE_PULL: data.pullDatabase ? 'always' : 'missing',
     JASPER_DATABASE_PASSWORD: data.dbPassword ?? '',
@@ -711,6 +716,26 @@ function isTrustedManagementSender(event: Electron.IpcMainEvent | Electron.IpcMa
   return owned && !!frame && frame === event.sender.mainFrame && managementPages.includes(stripUrl(frame.url));
 }
 
+// Schemes that would open local files or run code are never handed to the OS
+const blockedSchemes = ['file:', 'javascript:', 'data:', 'blob:', 'about:', 'vbscript:'];
+
+/**
+ * Link schemes the UI turns into links and the OS may open, like mailto: or magnet:.
+ * Also passed to the UI as JASPER_ALLOWED_SCHEMES so both use the same list.
+ */
+function allowedSchemes(): string[] {
+  return String(data.allowedSchemes || defaultAllowedSchemes)
+    .split(/[\s,]+/)
+    .map(s => s.trim().toLowerCase())
+    .filter(s => /^[a-z][a-z0-9+.-]*:$/.test(s) && !blockedSchemes.includes(s));
+}
+
+function openExternalLink(url: string) {
+  try {
+    if (allowedSchemes().includes(new URL(url).protocol)) shell.openExternal(url);
+  } catch {}
+}
+
 function isLoadingUrl(url: string) {
   return stripUrl(url) === loadingPage;
 }
@@ -802,11 +827,7 @@ function createMainWindow(showLoading = false, gen = loadingGen) {
     win = createWindow(data);
     win.webContents.setWindowOpenHandler(({url}) => {
       // Open any links in a browser
-      try {
-        const parsed = new URL(url);
-        // Never hand file:// or custom OS URI schemes to the shell
-        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') shell.openExternal(url);
-      } catch {}
+      openExternalLink(url);
       return {action: 'deny'};
     });
     // Markdown links without target="_blank" navigate instead of opening a window.
@@ -814,10 +835,7 @@ function createMainWindow(showLoading = false, gen = loadingGen) {
     win.webContents.on('will-navigate', (event, url) => {
       if (isEntryUrl(url) || isLoadingUrl(url)) return;
       event.preventDefault();
-      try {
-        const parsed = new URL(url);
-        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') shell.openExternal(url);
-      } catch {}
+      openExternalLink(url);
     });
     // Redirects skip will-navigate, so keep main-frame redirects on the Jasper UI or loading screen too
     win.webContents.on('will-redirect', details => {
@@ -1153,6 +1171,7 @@ app.on('ready', () => {
   if (!singleInstance) return;
   // Only the languages offered in settings are supported
   data.locale = supportedLocale(data.locale || app.getLocale());
+  data.allowedSchemes ||= defaultAllowedSchemes;
   pinDatabaseVersion();
   registerKeyHook();
   // Embedded third-party content must not get camera, microphone, geolocation, notifications, etc.
