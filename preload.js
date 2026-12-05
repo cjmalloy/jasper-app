@@ -1,9 +1,11 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 // Only the local management pages may use the privileged API; embedded content must never see it.
+const pagesArg = process.argv.find(a => a.startsWith('--jasper-management-pages='));
+const managementPages = pagesArg ? JSON.parse(pagesArg.substring('--jasper-management-pages='.length)) : [];
 const isManagementPage = process.isMainFrame &&
   window.location.protocol === 'file:' &&
-  /\/(loading|logs|settings)\.html$/.test(window.location.pathname);
+  managementPages.includes(window.location.href.split(/[?#]/)[0]);
 
 // Strip the raw event so pages cannot reach event.sender
 const listen = (channel, callback) => ipcRenderer.on(channel, (_event, ...args) => callback(...args));

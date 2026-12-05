@@ -23,7 +23,7 @@ import { EventEmitter } from 'events';
 import { execFile } from 'child_process';
 import { spawn as ptySpawn } from '@lydell/node-pty';
 import * as path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { dirname } from 'path';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -643,7 +643,8 @@ function createWindow(config: any) {
     show: false,
     webPreferences: {
       spellcheck: true,
-      preload: path.join(__dirname, 'preload.js')
+      preload: path.join(__dirname, 'preload.js'),
+      additionalArguments: ['--jasper-management-pages=' + JSON.stringify(managementPages)],
     }
   });
   if (config.maximized) {
@@ -694,16 +695,33 @@ function isEntryUrl(url: string) {
   }
 }
 
+const managementPages = ['loading.html', 'logs.html', 'settings.html'].map(page => pathToFileURL(path.join(__dirname, page)).href);
+const loadingPage = managementPages[0];
+
+function stripUrl(url: string) {
+  return url.split(/[?#]/)[0];
+}
+
 /**
- * Only the local management pages (loading, logs, settings) may use privileged IPC.
+ * Only the main frame of our own management windows, showing exactly one of our bundled pages, may use privileged IPC.
  */
 function isTrustedManagementSender(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean {
-  const url = event.senderFrame?.url;
-  return !!url && url.startsWith('file://') && /\/(loading|logs|settings)\.html$/.test(url);
+  const owned = [win, logs, settings].some(w => w && !w.isDestroyed() && event.sender === w.webContents);
+  const frame = event.senderFrame;
+  return owned && !!frame && frame === event.sender.mainFrame && managementPages.includes(stripUrl(frame.url));
 }
 
 function isLoadingUrl(url: string) {
-  return url.endsWith('/loading.html');
+  return stripUrl(url) === loadingPage;
+}
+
+/**
+ * Allow only the Jasper UI itself, not embedded content or other pages.
+ * Fullscreen is allowed everywhere so embedded videos keep working.
+ */
+function allowPermission(permission: string, url: string | undefined, isMainFrame: boolean) {
+  if (permission === 'fullscreen') return true;
+  return isMainFrame && !!url && isEntryUrl(url);
 }
 
 function isLoadingPage() {
@@ -800,6 +818,11 @@ function createMainWindow(showLoading = false, gen = loadingGen) {
         const parsed = new URL(url);
         if (parsed.protocol === 'https:' || parsed.protocol === 'http:') shell.openExternal(url);
       } catch {}
+    });
+    // Redirects skip will-navigate, so keep main-frame redirects on the Jasper UI or loading screen too
+    win.webContents.on('will-redirect', details => {
+      if (!details.isMainFrame || isEntryUrl(details.url) || isLoadingUrl(details.url)) return;
+      details.preventDefault();
     });
     // Nothing on the loading screen should navigate away; the UI is loaded from here when ready
     win.webContents.on('will-frame-navigate', event => {
@@ -1133,7 +1156,10 @@ app.on('ready', () => {
   pinDatabaseVersion();
   registerKeyHook();
   // Embedded third-party content must not get camera, microphone, geolocation, notifications, etc.
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback, details) =>
+    callback(allowPermission(permission, details.requestingUrl, details.isMainFrame)));
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin, details) =>
+    allowPermission(permission, details.requestingUrl || requestingOrigin, details.isMainFrame));
   ipcMain.on('fetch-settings', (event) => {
     if (!isTrustedManagementSender(event)) return;
     settings.webContents.send('update-settings', data);
