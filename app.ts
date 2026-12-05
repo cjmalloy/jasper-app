@@ -23,7 +23,7 @@ import { EventEmitter } from 'events';
 import { execFile } from 'child_process';
 import { spawn as ptySpawn } from '@lydell/node-pty';
 import * as path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { dirname } from 'path';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -91,6 +91,9 @@ function pinDatabaseVersion() {
 }
 
 let data: any = {};
+// Matches the jasper-ui default
+const defaultAllowedSchemes = 'http:, https:, ftp:, tel:, mailto:, magnet:';
+
 try {
   data = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
 } catch(e) {
@@ -107,6 +110,7 @@ try {
     pullClient: true,
     clientPort: '8082',
     clientTitle: 'Jasper',
+    allowedSchemes: defaultAllowedSchemes,
     databaseVersion: defaultDatabaseVersion,
     pullDatabase: true,
     dataDir: path.join(app.getPath('userData'), 'data'),
@@ -440,6 +444,7 @@ function getEnv(): { [key: string]: string } {
     JASPER_CLIENT_PULL: data.pullClient ? 'always' : 'missing',
     JASPER_CLIENT_PORT: data.clientPort ?? '',
     JASPER_CLIENT_TITLE: data.clientTitle ?? '',
+    JASPER_ALLOWED_SCHEMES: JSON.stringify(allowedSchemes()),
     JASPER_DATABASE_VERSION: data.databaseVersion ?? '',
     JASPER_DATABASE_PULL: data.pullDatabase ? 'always' : 'missing',
     JASPER_DATABASE_PASSWORD: data.dbPassword ?? '',
@@ -643,7 +648,8 @@ function createWindow(config: any) {
     show: false,
     webPreferences: {
       spellcheck: true,
-      preload: path.join(__dirname, 'preload.js')
+      preload: path.join(__dirname, 'preload.js'),
+      additionalArguments: ['--jasper-management-pages=' + JSON.stringify(managementPages)],
     }
   });
   if (config.maximized) {
@@ -694,8 +700,53 @@ function isEntryUrl(url: string) {
   }
 }
 
+const managementPages = ['loading.html', 'logs.html', 'settings.html'].map(page => pathToFileURL(path.join(__dirname, page)).href);
+const loadingPage = managementPages[0];
+
+function stripUrl(url: string) {
+  return url.split(/[?#]/)[0];
+}
+
+/**
+ * Only the main frame of our own management windows, showing exactly one of our bundled pages, may use privileged IPC.
+ */
+function isTrustedManagementSender(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean {
+  const owned = [win, logs, settings].some(w => w && !w.isDestroyed() && event.sender === w.webContents);
+  const frame = event.senderFrame;
+  return owned && !!frame && frame === event.sender.mainFrame && managementPages.includes(stripUrl(frame.url));
+}
+
+// Schemes that would open local files or run code are never handed to the OS
+const blockedSchemes = ['file:', 'javascript:', 'data:', 'blob:', 'about:', 'vbscript:'];
+
+/**
+ * Link schemes the UI turns into links and the OS may open, like mailto: or magnet:.
+ * Also passed to the UI as JASPER_ALLOWED_SCHEMES so both use the same list.
+ */
+function allowedSchemes(): string[] {
+  return String(data.allowedSchemes || defaultAllowedSchemes)
+    .split(/[\s,]+/)
+    .map(s => s.trim().toLowerCase())
+    .filter(s => /^[a-z][a-z0-9+.-]*:$/.test(s) && !blockedSchemes.includes(s));
+}
+
+function openExternalLink(url: string) {
+  try {
+    if (allowedSchemes().includes(new URL(url).protocol)) shell.openExternal(url);
+  } catch {}
+}
+
 function isLoadingUrl(url: string) {
-  return url.endsWith('/loading.html');
+  return stripUrl(url) === loadingPage;
+}
+
+/**
+ * Allow only the Jasper UI itself, not embedded content or other pages.
+ * Fullscreen is allowed everywhere so embedded videos keep working.
+ */
+function allowPermission(permission: string, url: string | undefined, isMainFrame: boolean) {
+  if (permission === 'fullscreen') return true;
+  return isMainFrame && !!url && isEntryUrl(url);
 }
 
 function isLoadingPage() {
@@ -776,9 +827,20 @@ function createMainWindow(showLoading = false, gen = loadingGen) {
     win = createWindow(data);
     win.webContents.setWindowOpenHandler(({url}) => {
       // Open any links in a browser
-      // TODO: Not working for links in markdown
-      shell.openExternal(url);
+      openExternalLink(url);
       return {action: 'deny'};
+    });
+    // Markdown links without target="_blank" navigate instead of opening a window.
+    // Keep the window on the Jasper UI or loading screen; open other web links in a browser.
+    win.webContents.on('will-navigate', (event, url) => {
+      if (isEntryUrl(url) || isLoadingUrl(url)) return;
+      event.preventDefault();
+      openExternalLink(url);
+    });
+    // Redirects skip will-navigate, so keep main-frame redirects on the Jasper UI or loading screen too
+    win.webContents.on('will-redirect', details => {
+      if (!details.isMainFrame || isEntryUrl(details.url) || isLoadingUrl(details.url)) return;
+      details.preventDefault();
     });
     // Nothing on the loading screen should navigate away; the UI is loaded from here when ready
     win.webContents.on('will-frame-navigate', event => {
@@ -1109,18 +1171,41 @@ app.on('ready', () => {
   if (!singleInstance) return;
   // Only the languages offered in settings are supported
   data.locale = supportedLocale(data.locale || app.getLocale());
+  data.allowedSchemes ||= defaultAllowedSchemes;
   pinDatabaseVersion();
   registerKeyHook();
-  ipcMain.on('fetch-settings', (_event) => settings.webContents.send('update-settings', data));
-  ipcMain.on('settings-value', (_event, value) => updateSettings(value));
-  ipcMain.on('update-version', (_event, name, value) => updateVersion(name, value));
-  ipcMain.on('settings-patch', (_event, patch) => patchSettings(patch.name, patch.value));
-  ipcMain.on('command', (_event, value) => notify(value));
-  ipcMain.on('open-dir', (_event, value) => shell.openPath(value));
+  // Embedded third-party content must not get camera, microphone, geolocation, notifications, etc.
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback, details) =>
+    callback(allowPermission(permission, details.requestingUrl, details.isMainFrame)));
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin, details) =>
+    allowPermission(permission, details.requestingUrl || requestingOrigin, details.isMainFrame));
+  ipcMain.on('fetch-settings', (event) => {
+    if (!isTrustedManagementSender(event)) return;
+    settings.webContents.send('update-settings', data);
+  });
+  ipcMain.on('settings-value', (event, value) => {
+    if (!isTrustedManagementSender(event)) return;
+    updateSettings(value);
+  });
+  ipcMain.on('update-version', (event, name, value) => {
+    if (!isTrustedManagementSender(event)) return;
+    updateVersion(name, value);
+  });
+  ipcMain.on('settings-patch', (event, patch) => {
+    if (!isTrustedManagementSender(event)) return;
+    patchSettings(patch.name, patch.value);
+  });
+  ipcMain.on('command', (event, value) => {
+    if (!isTrustedManagementSender(event)) return;
+    notify(value);
+  });
+  ipcMain.on('open-dir', (event, value) => {
+    if (!isTrustedManagementSender(event)) return;
+    shell.openPath(value);
+  });
   ipcMain.handle('save-as', async (event, buffer: ArrayBuffer, defaultFilename: string) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
-        event.senderFrame !== win.webContents.mainFrame ||
-        new URL(event.senderFrame.url).origin !== new URL(getEntry()).origin) {
+        event.senderFrame !== win.webContents.mainFrame || !isEntryUrl(event.senderFrame.url)) {
       throw new Error('File saving is only available from the Jasper window.');
     }
     if (!(buffer instanceof ArrayBuffer) || typeof defaultFilename !== 'string' ||
@@ -1153,6 +1238,7 @@ app.on('ready', () => {
     return filePath;
   });
   ipcMain.on('fetch-logs', event => {
+    if (!isTrustedManagementSender(event)) return;
     const wc = event.sender;
     logSubscribers.add(wc);
     if (!logUnsubscribeHooked.has(wc)) {
@@ -1166,6 +1252,7 @@ app.on('ready', () => {
     if (logBuffer) wc.send('stream-logs', logBuffer);
   });
   ipcMain.on('set-log-services', (event, value) => {
+    if (!isTrustedManagementSender(event)) return;
     if (!logs || logs.isDestroyed() || event.sender !== logs.webContents) return;
     if (!Array.isArray(value) || !value.every(s => typeof s === 'string')) return;
     const services = getServices();
@@ -1174,6 +1261,7 @@ app.on('ready', () => {
     if (isLoadingPage()) sendLogServices(win.webContents);
   });
   ipcMain.on('resize-pty', (event, size) => {
+    if (!isTrustedManagementSender(event)) return;
     if (!size?.cols || !size?.rows) return;
     if (logs && !logs.isDestroyed() && event.sender === logs.webContents) {
       logsPtySize = size;

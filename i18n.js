@@ -31,6 +31,7 @@ const translations = {
     'Open folder': 'フォルダーを開く',
     'UI Version': 'UI のバージョン',
     'UI Title': 'UI のタイトル',
+    'Link Schemes': 'リンクのスキーム',
     'UI Port': 'UI のポート',
     'Postgres Version': 'Postgres のバージョン',
     'Postgres Directory': 'Postgres のディレクトリ',

@@ -91,7 +91,7 @@
     // Buffer logs until the terminal is ready so none are dropped
     let term = null;
     const pending = [];
-    window.electronAPI.streamLogs((event, data) => {
+    window.electronAPI.streamLogs((data) => {
       raw += data;
       if (raw.length > maxRaw) {
         raw = raw.slice(-maxRaw);
@@ -130,14 +130,14 @@
         return label;
       }));
     }
-    window.electronAPI.handleLogServices((event, value) => {
+    window.electronAPI.handleLogServices((value) => {
       services = value.services;
       enabled = new Set(value.enabled);
       if (document.readyState !== 'loading') renderServices();
       refilter();
     });
     document.addEventListener('DOMContentLoaded', renderServices);
-    window.electronAPI.handleLocale((event, locale) => applyLocale(locale));
+    window.electronAPI.handleLocale((locale) => applyLocale(locale));
   </script>
   <script src="node_modules/@xterm/xterm/lib/xterm.js"></script>
   <script src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
