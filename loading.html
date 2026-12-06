@@ -100,14 +100,14 @@
       }
       return out;
     }
-    window.electronAPI.handleLogServices((event, value) => {
+    window.electronAPI.handleLogServices((value) => {
       services = value.services;
       enabled = new Set(value.enabled);
     });
     // Buffer logs until the terminal is ready so none are dropped
     let term = null;
     const pending = [];
-    window.electronAPI.streamLogs((event, data) => {
+    window.electronAPI.streamLogs((data) => {
       data = filter(data);
       if (!data) return;
       if (term) {

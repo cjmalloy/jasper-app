@@ -116,6 +116,7 @@
       'storageDir',
       'clientVersion',
       'clientTitle',
+      'allowedSchemes',
       'clientPort',
       'sshVersion',
       'sshPort',
@@ -144,7 +145,7 @@
       'showLogsOnStart',
     ];
 
-    window.electronAPI.handleSettings((event, settings) => {
+    window.electronAPI.handleSettings((settings) => {
       applyLocale(settings.locale);
       const activeProfiles = (settings.serverProfiles ?? '').replace(/\s+/g, '').split(',');
       if (settings.serverProfiles) {
@@ -164,7 +165,7 @@
       $('select.version').each((i, el) => $(el).val($(`#${el.id}Version`).val()));
     });
 
-    window.electronAPI.notifyFinished((event, command) => {
+    window.electronAPI.notifyFinished((command) => {
       finished(command);
     });
 
@@ -178,7 +179,7 @@
       return pa.length - pb.length;
     }
 
-    window.electronAPI.updateImageTags((event, imageTags) => {
+    window.electronAPI.updateImageTags((imageTags) => {
       for (const [key, value] of Object.entries(imageTags)) {
         if (!value || !value.length) continue;
         const $select = $(`#${key}`);
@@ -357,6 +358,9 @@
 
   <label for="clientTitle" data-i18n>UI Title</label>
   <input id="clientTitle" type="text">
+
+  <label for="allowedSchemes" data-i18n>Link Schemes</label>
+  <input id="allowedSchemes" type="text" placeholder="http:, https:, mailto:">
 
   <label for="clientPort" data-i18n>UI Port</label>
   <input id="clientPort" type="text">
