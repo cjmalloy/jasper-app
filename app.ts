@@ -694,7 +694,10 @@ function createWindow(config: any) {
 
 function isEntryUrl(url: string) {
   try {
-    return new URL(url).origin === new URL(getEntry()).origin;
+    // Check the protocol too: blob: URLs report the origin of the page that created them
+    const u = new URL(url);
+    const entry = new URL(getEntry());
+    return u.protocol === entry.protocol && u.origin === entry.origin;
   } catch {
     return false;
   }
