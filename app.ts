@@ -749,6 +749,7 @@ function isLoadingUrl(url: string) {
  */
 function allowPermission(permission: string, url: string | undefined, isMainFrame: boolean) {
   if (permission === 'fullscreen') return true;
+  if (permission === 'openExternal') return false;
   return isMainFrame && !!url && isEntryUrl(url);
 }
 
