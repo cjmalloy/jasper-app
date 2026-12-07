@@ -39,6 +39,8 @@ const translations = {
       'Postgres はメジャーバージョンごとに別のフォルダーにデータを保存するため、バージョンは 19、18.1、18-alpine のように数字で始まる必要があります。',
     'SSH Version': 'SSH のバージョン',
     'SSH Port': 'SSH のポート',
+    'SSH Storage Access': 'SSH ストレージアクセス',
+    "Comma separated tag@origin users granted read-only SFTP access to their origin's storage folder": 'オリジンのストレージフォルダへの読み取り専用 SFTP アクセスを許可する tag@origin ユーザー (カンマ区切り)',
     'Cloudflare Token': 'Cloudflare トークン',
     'Ngrok URL': 'Ngrok URL',
     'Ngrok Token': 'Ngrok トークン',
