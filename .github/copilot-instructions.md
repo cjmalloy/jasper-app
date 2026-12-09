@@ -150,4 +150,4 @@ docker ps -a  # Confirm this smoke run's Jasper containers have been removed.
   `README.md` together.
 - 2-space indentation and single quotes in `.ts` (`.editorconfig`). Keep changes minimal. Dependabot
   manages dependency bumps.
-- `label.yml` labels PRs for the release notes categories in `.github/release.yml`. **Start bug fix PR titles with "Fix"** (e.g. `Fix sidebar overflow on Safari`) so they get `bug`. Any other title gets `enhancement`, except `Release …` titles, which stay unlabeled. A leading `[WIP]` is ignored. Changing the title relabels the PR, and a PR still unlabeled at merge is labeled then.
+- `label.yml` labels PRs for the release notes categories in `.github/release.yml`. **Start bug fix PR titles with "Fix"** (e.g. `Fix sidebar overflow on Safari`) so they get `bug`. Any other title gets `enhancement`, except `Release …` titles, which stay unlabeled. A leading `[WIP]` is ignored. Changing the title relabels the PR. PRs from forks (and any PR still unlabeled at merge) are labeled when they merge, because `pull_request` runs from forks get a read-only token.
