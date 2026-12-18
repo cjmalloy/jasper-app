@@ -14,6 +14,8 @@ const translations = {
     'Server Scripts': 'サーバースクリプト',
     'Proxy': 'プロキシ',
     'File Cache': 'ファイルキャッシュ',
+    'Webhook': 'ウェブフック',
+    'Functions': '関数',
     'Recycler': 'リサイクラー',
     'Preload': 'プリロード',
     'Debug': 'デバッグ',
