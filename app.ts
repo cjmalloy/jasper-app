@@ -103,7 +103,7 @@ try {
     autoUpdate: true,
     serverVersion: 'v1.5',
     pullServer: true,
-    serverProfiles: 'prod,jwt,storage,scripts,proxy,file-cache',
+    serverProfiles: 'prod,jwt,storage,scripts,proxy,file-cache,webhook,fn',
     serverDefaultRole: 'ROLE_ANONYMOUS',
     serverRam: '1g',
     clientVersion: 'v1.5',
