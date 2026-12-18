@@ -1188,7 +1188,7 @@ app.on('ready', () => {
   session.defaultSession.on('will-download', (event, item, contents, frame) => {
     if (frame && frame === contents.mainFrame && isEntryUrl(contents.getURL())) return;
     event.preventDefault();
-    log.warn('Blocked download from embedded content:', item.getURL().slice(0, 200));
+    log.warn('Blocked download from embedded content');
   });
   ipcMain.on('fetch-settings', (event) => {
     if (!isTrustedManagementSender(event)) return;
