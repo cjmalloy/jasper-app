@@ -1183,6 +1183,13 @@ app.on('ready', () => {
     callback(allowPermission(permission, details.requestingUrl, details.isMainFrame)));
   session.defaultSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin, details) =>
     allowPermission(permission, details.requestingUrl || requestingOrigin, details.isMainFrame));
+  // Workaround for CVE-2026-155242 (use after free in FileAPI): embedded iframes must not start downloads.
+  // Only the main frame of the Jasper UI may download. A missing frame was destroyed, so block it too.
+  session.defaultSession.on('will-download', (event, item, contents, frame) => {
+    if (frame && frame === contents.mainFrame && isEntryUrl(contents.getURL())) return;
+    event.preventDefault();
+    log.warn('Blocked download from embedded content');
+  });
   ipcMain.on('fetch-settings', (event) => {
     if (!isTrustedManagementSender(event)) return;
     settings.webContents.send('update-settings', data);
