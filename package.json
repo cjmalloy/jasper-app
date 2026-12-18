@@ -57,7 +57,7 @@
   "devDependencies": {
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
-    "typescript": "~7.0.2"
+    "typescript": "~7.1.2"
   },
   "dependencies": {
     "@lydell/node-pty": "^1.1.0",
